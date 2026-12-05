@@ -30,7 +30,9 @@ cat > "$work/vars.json" <<JSON
    {"name": "nosnap_client", "uid": 5004, "services": ["borg"], "quota": "1G", "max_age_hours": 26,
     "ssh_key": "ssh-ed25519 AAAA w"},
    {"name": "checked_client", "uid": 5005, "services": ["borg"], "quota": "1G", "max_age_hours": 26,
-    "ssh_key": "ssh-ed25519 AAAA v"}
+    "ssh_key": "ssh-ed25519 AAAA v"},
+   {"name": "copy_client", "uid": 5006, "services": ["borg", "rsync"], "unmonitored": ["rsync"],
+    "quota": "1G", "max_age_hours": 26, "ssh_key": "ssh-ed25519 AAAA u"}
  ],
  "vault_healthchecks": {}, "backup_monitoring_default_max_age_hours": 26,
  "backup_monitoring_restic_sample": 5, "backup_monitoring_empty_bytes": 1048576
@@ -62,7 +64,7 @@ case "\$1" in
     esac ;;
   list)
     case "\$*" in
-      *fresh_client*|*checked_client*) printf '%s\t0\n%s\t4096\n' "$now" "$fresh" ;;
+      *fresh_client*|*checked_client*|*borg/copy_client*) printf '%s\t0\n%s\t4096\n' "$now" "$fresh" ;;
       *stale_client*) printf '%s\t0\n%s\t0\n%s\t4096\n' "$now" "$(( now - 3600 ))" "$stale" ;;
       *empty_client*) printf '%s\t0\n' "$now" ;;
       *nosnap_client*) printf '%s\t0\n' "$now" ;;
@@ -91,6 +93,8 @@ check "fresh client passes"                 '^ok       backup/borg/fresh_client'
 check "stale client is caught"              '^STALE    backup/borg/stale_client'
 check "empty dataset is caught"              '^MISSING  backup/borg/empty_client'
 check "client that never wrote is caught"   '^MISSING  backup/borg/nosnap_client'
+check "a monitored service of that client is still checked" '^ok       backup/borg/copy_client'
+check "an unmonitored service is listed, not checked" '^skipped  backup/rsync/copy_client: unmonitored'
 check "empty borg section says so"          'no borg repositories under'
 check "empty restic section says so"        'no restic repositories under'
 

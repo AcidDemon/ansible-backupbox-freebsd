@@ -86,6 +86,8 @@ zrecv_port: 2222
 # services: which ingest paths this client may use.
 # quota:    hard ZFS quota for that client's datasets.
 # max_age_hours: staleness threshold for the daily report / healthchecks ping.
+# unmonitored: services the daily report lists but does not check for
+#           freshness, for a path used now and then rather than on a schedule.
 # ssh_key:  public key, not a secret. Ping URLs and passwords live in vault.yml.
 # uid:      pinned per client, never derived from list position. Jail users exist
 #           only inside their jail, so the host chowns their data numerically;

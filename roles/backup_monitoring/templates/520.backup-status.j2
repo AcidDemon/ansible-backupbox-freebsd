@@ -82,6 +82,11 @@ echo "  no backup clients are configured"
 {% for c in backup_clients %}
 {% for svc in c.services %}
 ds="{{ backup_pool }}/{{ svc }}/{{ c.name }}"
+{% if svc in (c.unmonitored | default([])) %}
+# Listed, not silently dropped: an occasional copy target has no schedule to be
+# late for, but the reader should still see that nothing watches it.
+echo "skipped  $ds: unmonitored, no schedule to check against"
+{% else %}
 max_age={{ (c.max_age_hours | default(backup_monitoring_default_max_age_hours)) * 3600 }}
 created=$(last_change "$ds")
 if ! has_data "$ds"; then
@@ -108,6 +113,7 @@ else
         printf 'ok       %s: %sh old\n' "$ds" "$(( age / 3600 ))"
     fi
 fi
+{% endif %}
 {% endfor %}
 {% endfor %}
 
