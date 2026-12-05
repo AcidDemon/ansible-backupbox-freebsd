@@ -52,6 +52,25 @@ has_data() {
     [ "$used" -ge {{ backup_monitoring_empty_bytes }} ]
 }
 
+# `written` cannot tell a borg client's write from this script's own. The borg
+# check further down rewrites every repository's config, the next hourly
+# snapshot records that as written, and a client that has not logged in for
+# weeks reads ok every night. Segment files under data/ are written only when a
+# backup (or a compact) commits, and check without --repair never touches them.
+# True when the directory holds borg repositories and none of them has a segment
+# younger than the limit. False with no repository at all, which leaves that
+# case to the snapshot logic.
+# ponytail: borg-compact (Sundays) commits too, so a silent client can read ok
+# for up to max_age after a compact that freed space. Still stale six days in seven.
+no_new_segment() {
+    repos=$(find_borg_repos "$1")
+    [ -n "$repos" ] || return 1
+    for r in $repos; do
+        find "$r/data" -type f -mmin "-$(( $2 / 60 ))" 2>/dev/null
+    done | grep -q . && return 1
+    return 0
+}
+
 echo "== zpool status =="
 zpool status -x {{ backup_pool }}
 
@@ -73,8 +92,14 @@ elif [ -z "$created" ]; then
     rc=3
 else
     age=$(( now - created ))
-    if [ "$age" -gt "$max_age" ]; then
-        printf 'STALE    %s: %sh old (limit %sh)\n' "$ds" "$(( age / 3600 ))" "$(( max_age / 3600 ))"
+    why=""
+    [ "$age" -gt "$max_age" ] && why="$(( age / 3600 ))h old (limit $(( max_age / 3600 ))h)"
+{% if svc == 'borg' %}
+    [ -z "$why" ] && no_new_segment "{{ backup_root }}/borg/{{ c.name }}" "$max_age" &&
+        why="no new borg segment in $(( max_age / 3600 ))h"
+{% endif %}
+    if [ -n "$why" ]; then
+        printf 'STALE    %s: %s\n' "$ds" "$why"
         rc=3
 {% if c.name in (vault_healthchecks | default({})) %}
         fetch -qo /dev/null "{{ vault_healthchecks[c.name] }}/fail" 2>/dev/null || true

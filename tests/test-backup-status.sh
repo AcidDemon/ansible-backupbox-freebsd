@@ -28,7 +28,9 @@ cat > "$work/vars.json" <<JSON
    {"name": "empty_client", "uid": 5003, "services": ["borg"], "quota": "1G", "max_age_hours": 26,
     "ssh_key": "ssh-ed25519 AAAA z"},
    {"name": "nosnap_client", "uid": 5004, "services": ["borg"], "quota": "1G", "max_age_hours": 26,
-    "ssh_key": "ssh-ed25519 AAAA w"}
+    "ssh_key": "ssh-ed25519 AAAA w"},
+   {"name": "checked_client", "uid": 5005, "services": ["borg"], "quota": "1G", "max_age_hours": 26,
+    "ssh_key": "ssh-ed25519 AAAA v"}
  ],
  "vault_healthchecks": {}, "backup_monitoring_default_max_age_hours": 26,
  "backup_monitoring_restic_sample": 5, "backup_monitoring_empty_bytes": 1048576
@@ -60,7 +62,7 @@ case "\$1" in
     esac ;;
   list)
     case "\$*" in
-      *fresh_client*) printf '%s\t0\n%s\t4096\n' "$now" "$fresh" ;;
+      *fresh_client*|*checked_client*) printf '%s\t0\n%s\t4096\n' "$now" "$fresh" ;;
       *stale_client*) printf '%s\t0\n%s\t0\n%s\t4096\n' "$now" "$(( now - 3600 ))" "$stale" ;;
       *empty_client*) printf '%s\t0\n' "$now" ;;
       *nosnap_client*) printf '%s\t0\n' "$now" ;;
@@ -133,8 +135,15 @@ fi
 # fresh_client is mounted into the jail; gone_client is a retired client whose
 # data was kept on the host but whose fstab line is gone. The second one must not
 # be reported as a corrupt repository.
-mkdir -p "$work/backup/borg/fresh_client/repo/data" "$work/jails/borg/backups/fresh_client/repo"
+mkdir -p "$work/backup/borg/fresh_client/repo/data/0" "$work/jails/borg/backups/fresh_client/repo"
 : > "$work/backup/borg/fresh_client/repo/config"
+: > "$work/backup/borg/fresh_client/repo/data/0/7"
+# checked_client: the snapshots say written 1h ago, but that write was the
+# nightly check rewriting config. Its only segment is years old.
+mkdir -p "$work/backup/borg/checked_client/repo/data/0" "$work/jails/borg/backups/checked_client/repo"
+: > "$work/backup/borg/checked_client/repo/config"
+: > "$work/backup/borg/checked_client/repo/data/0/3"
+touch -t 202001010000 "$work/backup/borg/checked_client/repo/data/0/3"
 mkdir -p "$work/backup/borg/gone_client/repo/data"
 : > "$work/backup/borg/gone_client/repo/config"
 printf '#!/bin/sh\necho "jexec $*"\n' > "$work/bin/jexec"
@@ -146,6 +155,9 @@ check "borg check runs in the jail as the client" \
   'jexec -l -U fresh_client borg /usr/local/bin/borg check --repository-only /backups/fresh_client/repo'
 check "a repo the jail cannot see is skipped, not called corrupt" \
   'skipped .*gone_client/repo: not mounted'
+check "a fresh segment keeps a borg client ok" '^ok       backup/borg/fresh_client'
+check "the check's own config rewrite is not a backup" \
+  '^STALE    backup/borg/checked_client: no new borg segment'
 if printf '%s' "$out" | grep -q '^FAILED'; then
   echo "FAIL a repo the jail cannot see must not be reported as corrupt"; fail=1
 else
